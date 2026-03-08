@@ -56,6 +56,10 @@ export type ModelProviderConfig = {
   injectNumCtxForOpenAICompat?: boolean;
   headers?: Record<string, SecretInput>;
   authHeader?: boolean;
+  /** Query parameter name to use for API key auth instead of Authorization header (e.g. "ak"). */
+  apiKeyQueryParam?: string;
+  /** Override the default "/chat/completions" path for OpenAI-compatible providers (e.g. "crawl"). */
+  chatCompletionsPath?: string;
   models: ModelDefinitionConfig[];
 };
 

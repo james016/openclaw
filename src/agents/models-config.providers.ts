@@ -17,6 +17,13 @@ import { normalizeOptionalSecretInput } from "../utils/normalize-secret-input.js
 import { ensureAuthProfileStore, listProfilesForProvider } from "./auth-profiles.js";
 import { discoverBedrockModels } from "./bedrock-discovery.js";
 import {
+  buildByteDanceModelDefinition,
+  BYTEDANCE_BASE_URL,
+  BYTEDANCE_API_KEY_QUERY_PARAM,
+  BYTEDANCE_CHAT_COMPLETIONS_PATH,
+  BYTEDANCE_MODEL_CATALOG,
+} from "./bytedance-models.js";
+import {
   buildBytePlusModelDefinition,
   BYTEPLUS_BASE_URL,
   BYTEPLUS_MODEL_CATALOG,
@@ -901,6 +908,16 @@ function buildBytePlusCodingProvider(): ProviderConfig {
   };
 }
 
+function buildByteDanceProvider(): ProviderConfig {
+  return {
+    baseUrl: BYTEDANCE_BASE_URL,
+    api: "openai-completions",
+    apiKeyQueryParam: BYTEDANCE_API_KEY_QUERY_PARAM,
+    chatCompletionsPath: BYTEDANCE_CHAT_COMPLETIONS_PATH,
+    models: BYTEDANCE_MODEL_CATALOG.map(buildByteDanceModelDefinition),
+  };
+}
+
 export function buildXiaomiProvider(): ProviderConfig {
   return {
     baseUrl: XIAOMI_BASE_URL,
@@ -1177,6 +1194,11 @@ export async function resolveImplicitProviders(params: {
       ...buildBytePlusCodingProvider(),
       apiKey: byteplusKey,
     };
+  }
+
+  const bytedanceKey = resolveProviderApiKey("bytedance-search").apiKey;
+  if (bytedanceKey) {
+    providers["bytedance-search"] = { ...buildByteDanceProvider(), apiKey: bytedanceKey };
   }
 
   const xiaomiKey = resolveProviderApiKey("xiaomi").apiKey;
