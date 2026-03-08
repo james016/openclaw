@@ -236,6 +236,8 @@ export const ModelProviderSchema = z
     injectNumCtxForOpenAICompat: z.boolean().optional(),
     headers: z.record(z.string(), SecretInputSchema.register(sensitive)).optional(),
     authHeader: z.boolean().optional(),
+    apiKeyQueryParam: z.string().optional(),
+    chatCompletionsPath: z.string().optional(),
     models: z.array(ModelDefinitionSchema),
   })
   .strict();

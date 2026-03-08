@@ -418,6 +418,8 @@ export const FIELD_LABELS: Record<string, string> = {
   "models.providers.*.injectNumCtxForOpenAICompat": "Model Provider Inject num_ctx (OpenAI Compat)",
   "models.providers.*.headers": "Model Provider Headers",
   "models.providers.*.authHeader": "Model Provider Authorization Header",
+  "models.providers.*.apiKeyQueryParam": "Model Provider API Key Query Parameter",
+  "models.providers.*.chatCompletionsPath": "Model Provider Chat Completions Path",
   "models.providers.*.models": "Model Provider Model List",
   "models.bedrockDiscovery": "Bedrock Model Discovery",
   "models.bedrockDiscovery.enabled": "Bedrock Discovery Enabled",

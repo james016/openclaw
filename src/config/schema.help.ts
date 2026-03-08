@@ -705,6 +705,10 @@ export const FIELD_HELP: Record<string, string> = {
     "Static HTTP headers merged into provider requests for tenant routing, proxy auth, or custom gateway requirements. Use this sparingly and keep sensitive header values in secrets.",
   "models.providers.*.authHeader":
     "When true, credentials are sent via the HTTP Authorization header even if alternate auth is possible. Use this only when your provider or proxy explicitly requires Authorization forwarding.",
+  "models.providers.*.apiKeyQueryParam":
+    'Query parameter name to use for API key authentication instead of the standard Authorization header (e.g. "ak" for ByteDance Search API). When set, the API key is appended to every request URL as ?<param>=<key>.',
+  "models.providers.*.chatCompletionsPath":
+    'Custom endpoint path to use instead of the default "chat/completions" for OpenAI-compatible providers with non-standard URL structure (e.g. "crawl" for ByteDance Search API).',
   "models.providers.*.models":
     "Declared model list for a provider including identifiers, metadata, and optional compatibility/cost hints. Keep IDs exact to provider catalog values so selection and fallback resolve correctly.",
   "models.bedrockDiscovery":

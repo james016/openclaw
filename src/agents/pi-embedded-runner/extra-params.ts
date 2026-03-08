@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { StreamFn } from "@mariozechner/pi-agent-core";
 import type { SimpleStreamOptions } from "@mariozechner/pi-ai";
 import { streamSimple } from "@mariozechner/pi-ai";
@@ -1167,6 +1168,103 @@ function createParallelToolCallsWrapper(
 }
 
 /**
+ * Module-level AsyncLocalStorage for scoping query-param auth fetch patches.
+ * Each active query-param-auth stream stores its context here so the shared
+ * fetch interceptor can inject the correct key per async context.
+ */
+type QueryParamAuthContext = {
+  apiKey: string;
+  apiKeyQueryParam: string;
+  baseUrl: string;
+  chatCompletionsPath?: string;
+};
+const queryParamAuthStorage = new AsyncLocalStorage<QueryParamAuthContext>();
+
+/**
+ * Installs a single module-level fetch interceptor for query-param-auth providers.
+ * Registered lazily on first use and never removed (safe for the process lifetime).
+ */
+let queryParamFetchInstalled = false;
+function ensureQueryParamFetchInstalled(): void {
+  if (queryParamFetchInstalled) {
+    return;
+  }
+  queryParamFetchInstalled = true;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const ctx = queryParamAuthStorage.getStore();
+    if (ctx) {
+      let url: URL;
+      try {
+        url =
+          input instanceof URL
+            ? new URL(input.href)
+            : input instanceof Request
+              ? new URL(input.url)
+              : new URL(String(input));
+      } catch {
+        return originalFetch(input, init);
+      }
+
+      if (url.href.startsWith(ctx.baseUrl)) {
+        // Rewrite the chat completions path if configured (e.g. "crawl" for ByteDance).
+        if (ctx.chatCompletionsPath && url.pathname.endsWith("/chat/completions")) {
+          url.pathname = url.pathname.replace(
+            /\/chat\/completions$/,
+            `/${ctx.chatCompletionsPath}`,
+          );
+        }
+        // Inject the API key as a URL query parameter.
+        url.searchParams.set(ctx.apiKeyQueryParam, ctx.apiKey);
+        // Remove the Authorization header to avoid sending a dummy Bearer token.
+        const headers = new Headers(init?.headers);
+        headers.delete("authorization");
+        headers.delete("Authorization");
+        return originalFetch(url.toString(), { ...init, headers });
+      }
+    }
+    return originalFetch(input, init);
+  }) as typeof globalThis.fetch;
+}
+
+/**
+ * Create a streamFn wrapper that injects the API key as a URL query parameter,
+ * and optionally rewrites the chat completions path.
+ *
+ * Used for providers (like ByteDance Search API) that authenticate via
+ * a query parameter (e.g. `?ak=<key>`) instead of the standard
+ * `Authorization: Bearer` header, and/or use a non-standard endpoint path
+ * (e.g. `/crawl` instead of `/chat/completions`).
+ *
+ * Uses AsyncLocalStorage to safely scope the fetch interception to each
+ * individual request without interfering with concurrent requests.
+ */
+function createQueryParamAuthWrapper(
+  baseStreamFn: StreamFn | undefined,
+  apiKeyQueryParam: string,
+  baseUrl: string,
+  chatCompletionsPath?: string,
+): StreamFn {
+  ensureQueryParamFetchInstalled();
+  const underlying = baseStreamFn ?? streamSimple;
+  return (model, context, options) => {
+    const apiKey = options?.apiKey;
+    if (!apiKey || typeof apiKey !== "string") {
+      return underlying(model, context, options);
+    }
+    // Run the stream inside an async context that carries the API key.
+    // The patched fetch reads it from AsyncLocalStorage to construct the URL.
+    return queryParamAuthStorage.run(
+      { apiKey, apiKeyQueryParam, baseUrl, chatCompletionsPath },
+      () =>
+        // Pass a non-empty dummy key so pi-ai doesn't reject the request for
+        // missing auth; the actual key is injected via the URL query param.
+        underlying(model, context, { ...options, apiKey: "query-param-auth" }),
+    );
+  };
+}
+
+/**
  * Apply extra params (like temperature) to an agent's streamFn.
  * Also adds OpenRouter app attribution headers when using the OpenRouter provider.
  *
@@ -1314,5 +1412,30 @@ export function applyExtraParamsToAgent(
           : typeof rawParallelToolCalls;
       log.warn(`ignoring invalid parallel_tool_calls param: ${summary}`);
     }
+  }
+
+  // Apply query-param auth wrapper for providers that pass the API key as a
+  // URL query parameter instead of via Authorization: Bearer.
+  const providerConfig = cfg?.models?.providers?.[provider];
+  const apiKeyQueryParam =
+    typeof providerConfig?.apiKeyQueryParam === "string"
+      ? providerConfig.apiKeyQueryParam.trim()
+      : undefined;
+  const baseUrl =
+    typeof providerConfig?.baseUrl === "string" ? providerConfig.baseUrl.trim() : undefined;
+  if (apiKeyQueryParam && baseUrl) {
+    const chatCompletionsPath =
+      typeof providerConfig?.chatCompletionsPath === "string"
+        ? providerConfig.chatCompletionsPath.trim() || undefined
+        : undefined;
+    log.debug(
+      `applying query param auth wrapper for ${provider}/${modelId} (param: ${apiKeyQueryParam}${chatCompletionsPath ? `, path: ${chatCompletionsPath}` : ""})`,
+    );
+    agent.streamFn = createQueryParamAuthWrapper(
+      agent.streamFn,
+      apiKeyQueryParam,
+      baseUrl,
+      chatCompletionsPath,
+    );
   }
 }
